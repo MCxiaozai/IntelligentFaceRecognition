@@ -37,6 +37,14 @@
 
 在树莓派或兼容的 Linux 环境中准备 Python 版 NCNN、NumPy、Pillow，以及以下模型文件：
 
+Python 包和系统工具是运行依赖，不是模型文件；它们不会因下载仓库而自动安装。当前仓库没有依赖清单或自动安装脚本。如果树莓派上已经安装，可以直接使用，无需重复下载；否则需要按树莓派的系统版本和处理器架构安装兼容版本。可先检查 Python 包是否可导入：
+
+```bash
+python3 -c "import ncnn, numpy, PIL; print('Python 依赖可用')"
+```
+
+摄像头注册和实时识别还需要 Linux 的 V4L2 摄像头支持及 `v4l2-ctl`（通常由 `v4l-utils` 软件包提供）；静态图片流程不需要访问摄像头。Python 标准库模块无需另外安装。
+
 | 用途 | 文件路径 |
 | --- | --- |
 | 人脸检测与关键点 | `models/retinaface/face.param`、`models/retinaface/face.bin` |
