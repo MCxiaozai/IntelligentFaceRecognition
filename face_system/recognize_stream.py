@@ -14,27 +14,26 @@ recognize_stream.py —— 实时人脸识别（鉴权）
   python3 recognize_stream.py          # 无限运行，Ctrl+C 退出
   python3 recognize_stream.py 10       # 运行 10 秒后自动退出
 """
+import argparse
 import os
 import sys
 import io
 import time
 import select
 import subprocess
-import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-import align
-import liveness
-import recognizer
-import face_db
+from recognition_pipeline import (
+    DEFAULT_DB_PATH,
+    DEFAULT_IDENTITY_THRESHOLD,
+    DEFAULT_LIVE_THRESHOLD,
+    RecognitionPipeline,
+)
 
-DB_PATH = os.path.join(HERE, "face_db.npz")
 OUT_PATH = os.path.join(HERE, "recognize_out.jpg")
-RECOGNIZE_THRESH = 0.4     # 识别阈值：调高降低误识，调低提升召回
-LIVENESS_THRESHOLD = 0.7   # 暂用起始阈值，需用真实照片与翻拍样本校准
 
 
 class CameraStream:
@@ -119,25 +118,17 @@ class CameraStream:
                 self.process.wait()
 
 
-def _draw_box(draw, box, label):
-    x1, y1, x2, y2 = box[0], box[1], box[2], box[3]
-    color = (255, 0, 0) if label.lower().startswith(("unknown", "spoof")) else (0, 255, 0)
-    draw.rectangle([x1, y1, x2, y2], outline=color, width=2)
-    try:
-        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 16)
-    except Exception:
-        font = ImageFont.load_default()
-    draw.text((x1, max(0, y1 - 18)), label, fill=color, font=font)
-
-
-def main(duration=0.0):
-    anti_spoof = liveness.MiniFASNet()
-    rec = recognizer.Recognizer()
-    db = face_db.FaceDB(path=DB_PATH)
-    if os.path.exists(DB_PATH):
-        db.load(DB_PATH)
-    print("人脸库人数: %d，识别阈值: %.2f" % (len(db), RECOGNIZE_THRESH))
-    if len(db) == 0:
+def main(duration=0.0, db_path=DEFAULT_DB_PATH,
+         live_threshold=DEFAULT_LIVE_THRESHOLD,
+         identity_threshold=DEFAULT_IDENTITY_THRESHOLD):
+    pipeline = RecognitionPipeline(
+        db_path=db_path,
+        live_threshold=live_threshold,
+        identity_threshold=identity_threshold,
+    )
+    print("人脸库人数: %d，活体阈值: %.2f，识别阈值: %.2f" %
+          (len(pipeline.database), live_threshold, identity_threshold))
+    if len(pipeline.database) == 0:
         print("（提示：库为空，所有结果都会是 unknown；先跑 enroll.py 注册）")
 
     start = time.time()
@@ -149,31 +140,24 @@ def main(duration=0.0):
                 break
             data = camera.read_frame()
 
-            dets = align.detect_faces_from_jpeg(data)
             img = Image.open(io.BytesIO(data)).convert("RGB")
-            draw = ImageDraw.Draw(img)
+            annotated, results = pipeline.process_image(img)
 
-            if not dets:
+            if not results:
                 print("[帧 %d] 未检测到人脸" % frame)
-            for box, lm in dets:
-                live_scores = anti_spoof.predict(img, box)
-                live_score = float(live_scores[liveness.MiniFASNet.REAL_CLASS])
-                if live_score < LIVENESS_THRESHOLD:
-                    label = "SPOOF %.2f" % live_score
-                    _draw_box(draw, box, label)
+            for result in results:
+                live_score = result["live_score"]
+                if not result["live_pass"]:
                     print("[帧 %d] 活体未通过，拦截身份识别，真人分数 %.4f" %
                           (frame, live_score))
                     continue
 
-                aligned = align.warp_to_112(img, lm)           # 5 点对齐
-                emb = rec.extract(aligned)
-                name, score = db.recognize(emb, threshold=RECOGNIZE_THRESH)
-                label = "%s %.2f" % (name, score)
-                _draw_box(draw, box, label)
+                name = result["identity"]
+                score = result["identity_score"]
                 print("[帧 %d] 活体通过 %.4f，识别: %s，分数 %.4f" %
                       (frame, live_score, name, score))
 
-            img.save(OUT_PATH)
+            annotated.save(OUT_PATH)
             frame += 1
             time.sleep(0.05)    # 轻微节流，降低 CPU 占用
     except KeyboardInterrupt:
@@ -184,5 +168,15 @@ def main(duration=0.0):
 
 
 if __name__ == "__main__":
-    dur = float(sys.argv[1]) if len(sys.argv) > 1 else 0.0
-    main(dur)
+    parser = argparse.ArgumentParser(description="运行树莓派摄像头实时人脸识别")
+    parser.add_argument("duration", nargs="?", type=float, default=0.0,
+                        help="运行时长（秒）；省略时持续运行")
+    parser.add_argument("--db", default=DEFAULT_DB_PATH,
+                        help="本地人脸库文件路径")
+    parser.add_argument("--live-threshold", type=float, default=DEFAULT_LIVE_THRESHOLD,
+                        help="活体判断阈值，默认 0.7")
+    parser.add_argument("--identity-threshold", type=float, default=DEFAULT_IDENTITY_THRESHOLD,
+                        help="身份相似度阈值，默认 0.4")
+    args = parser.parse_args()
+    main(args.duration, args.db, args.live_threshold, args.identity_threshold)
+

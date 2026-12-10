@@ -10,10 +10,10 @@ enroll.py —— 人脸注册（录入）
 依赖：align.py(检测+对齐) / recognizer.py(提特征) / face_db.py(库)
 不依赖 OpenCV，仅 NumPy + Pillow + NCNN。
 """
+import argparse
 import os
 import sys
 import io
-import time
 import numpy as np
 from PIL import Image
 
@@ -24,12 +24,12 @@ import align
 import liveness
 import recognizer
 import face_db
+from recognition_pipeline import DEFAULT_LIVE_THRESHOLD
 
 DB_PATH = os.path.join(HERE, "face_db.npz")
-LIVENESS_THRESHOLD = 0.7   # 暂用起始阈值，需按项目摄像头样本校准
 
 
-def enroll(name, num_frames=5):
+def enroll(name, num_frames=5, live_threshold=DEFAULT_LIVE_THRESHOLD):
     """从相机采集 num_frames 帧，对齐后平均提特征，注册为 name。"""
     if not name:
         print("ERROR: 必须提供姓名")
@@ -56,7 +56,7 @@ def enroll(name, num_frames=5):
         img = Image.open(io.BytesIO(data)).convert("RGB")
         live_scores = anti_spoof.predict(img, f[0])
         live_score = float(live_scores[liveness.MiniFASNet.REAL_CLASS])
-        if live_score < LIVENESS_THRESHOLD:
+        if live_score < live_threshold:
             print("帧 %d: 活体未通过，真人分数 %.4f，本帧不录入" %
                   (i + 1, live_score))
             continue
@@ -79,7 +79,8 @@ def enroll(name, num_frames=5):
     return True
 
 
-def enroll_from_jpeg(data, name, num_frames=1):
+def enroll_from_jpeg(data, name, num_frames=1,
+                     live_threshold=DEFAULT_LIVE_THRESHOLD):
     """无相机的离线录入（用于测试）：直接对给定 JPEG 字节注册。"""
     anti_spoof = liveness.MiniFASNet()
     rec = recognizer.Recognizer()
@@ -94,7 +95,7 @@ def enroll_from_jpeg(data, name, num_frames=1):
     img = Image.open(io.BytesIO(data)).convert("RGB")
     live_scores = anti_spoof.predict(img, f[0])
     live_score = float(live_scores[liveness.MiniFASNet.REAL_CLASS])
-    if live_score < LIVENESS_THRESHOLD:
+    if live_score < live_threshold:
         print("ERROR: 活体未通过，真人分数 %.4f，未注册" % live_score)
         return False
     aligned = align.warp_to_112(img, f[1])
@@ -107,10 +108,16 @@ def enroll_from_jpeg(data, name, num_frames=1):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print("用法: python3 enroll.py <姓名> [帧数=5]")
-        print("示例: python3 enroll.py 张三")
-        sys.exit(1)
-    nm = sys.argv[1]
-    nf = int(sys.argv[2]) if len(sys.argv) > 2 else 5
-    enroll(nm, nf)
+    parser = argparse.ArgumentParser(description="使用摄像头注册人脸")
+    parser.add_argument("name", help="登记姓名")
+    parser.add_argument("frames", nargs="?", type=int, default=5,
+                        help="采集帧数，默认 5")
+    parser.add_argument("--live-threshold", type=float, default=DEFAULT_LIVE_THRESHOLD,
+                        help="活体判断阈值，默认 0.7")
+    args = parser.parse_args()
+    if args.frames < 1:
+        parser.error("采集帧数必须大于 0")
+    if not 0.0 <= args.live_threshold <= 1.0:
+        parser.error("活体判断阈值必须在 0 到 1 之间")
+    enroll(args.name, args.frames, args.live_threshold)
+
