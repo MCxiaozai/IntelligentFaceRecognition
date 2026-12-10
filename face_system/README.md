@@ -1,6 +1,6 @@
 # 本地人脸识别与活体检测
 
-本文说明 `face_system` 当前已有的代码、运行条件、录入和识别方法，以及仍需完成的验证。代码接入不代表本目录当前已经具备模型、人脸库或运行验证结果。
+本文说明 `face_system` 当前已有的代码和模型、运行条件、录入和识别方法，以及仍需完成的验证。代码和模型文件已纳入仓库，但仍需准备运行环境、人脸库并完成目标设备验证。
 
 ## 当前实现
 
@@ -26,12 +26,12 @@
 
 - 识别、活体判断、特征提取和本地比对的调用代码已经接通。
 - 摄像头注册、实时识别和静态图片处理入口已经提供。
-- `models` 目录下目前没有找到模型权重文件。
+- RetinaFace、MiniFASNetV2 和 MobileFaceNet 所需的 NCNN 参数文件与权重文件已包含在仓库的 `models` 目录中。
 - `face_system` 目录下目前没有找到 `face_db.npz`，尚无已登记人员数据。
 - 活体阈值默认 0.7，身份相似度阈值默认 0.4；二者尚未用项目摄像头样本完成校准。
 - 项目组曾反馈树莓派端测试可以运行，但测试版本、覆盖步骤和性能数据没有记录，不能据此确认当前工作区的完整流程已验收。
 
-因此，在补齐模型文件和人脸库前，本目录还不能直接完成真实身份识别。以下命令说明预期操作方式；运行前需确认依赖和模型文件已安装到运行设备。
+因此，下载完整仓库后无需另外下载上述三个模型；但仍需在运行设备安装依赖、录入人员生成 `face_db.npz`，才能进行真实身份识别。以下命令说明操作方式。
 
 ## 运行前准备
 
@@ -43,7 +43,7 @@
 | 活体检测 | `models/liveness/MiniFASNetV2.ncnn.param`、`models/liveness/MiniFASNetV2.ncnn.bin` |
 | 人脸特征提取 | `models/facenet/mobilefacenet.param`、`models/facenet/mobilefacenet.bin` |
 
-模型文件应放在 `face_system/models/` 下对应的目录中。当前识别主流程使用 RetinaFace；`models/rfb640/` 中的 RFB-640 是备用检测模型，不参与上述主流程。摄像头还需能被 V4L2 访问，默认设备为 `/dev/video0`。
+上述模型文件已放在仓库 `face_system/models/` 下对应目录中。下载时应保留这些文件。当前识别主流程使用 RetinaFace；`models/rfb640/` 中的 RFB-640 是备用检测模型，不参与上述主流程。摄像头还需能被 V4L2 访问，默认设备为 `/dev/video0`。
 
 ## 摄像头注册
 
@@ -140,7 +140,7 @@ python3 offline_pipeline.py recognize --input samples/evaluation --db samples/fa
 
 ## 尚需完成
 
-1. 将三种模型的 NCNN 参数文件和权重文件放入上表所列路径，并在目标环境确认 NCNN 能加载。
+1. 在目标环境安装 NCNN、NumPy、Pillow，并确认仓库内的三个模型能正常加载。
 2. 在本地或树莓派录入人员，生成并备份 `face_db.npz`；没有该文件时不能验证已登记身份识别。
 3. 在当前代码版本运行单张图像和批量图像流程，检查模型输入输出、识别结果及错误处理。
 4. 设备可用后，验证摄像头取帧到活体拦截、特征提取和身份返回的完整链路。
@@ -149,3 +149,4 @@ python3 offline_pipeline.py recognize --input samples/evaluation --db samples/fa
 
 在上述验证完成前，不应把默认阈值写成准确率或防伪效果结论，也不应把代码接通等同于目标设备验收完成。
 
+warning: in the working copy of 'face_system/README.md', LF will be replaced by CRLF the next time Git touches it
