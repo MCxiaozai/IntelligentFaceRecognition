@@ -1,0 +1,13 @@
+# Python 运行缓存
+__pycache__/
+*.py[cod]
+
+# 本地生成的人脸库和识别结果
+face_system/face_db.npz
+face_system/recognize_out.jpg
+face_system/samples/
+
+# 摄像头诊断生成的本地样本图
+test_frame.jpg
+face_system/test_frame.jpg
+
